@@ -5,6 +5,14 @@ import json
 from minisweagent import Environment, Model
 from minisweagent.agents.default import AgentConfig, DefaultAgent
 from minisweagent.models.expert_model import ExpertModel
+from minisweagent.utils.log import logger
+
+
+def _tagged(tag: str, text: str) -> dict:
+    """Shaped like an environment result, so the student reads it exactly as it reads a command's output.
+    Only the quota notice and a failed call get a tag other than <expert_llm_guidance>, so neither can be
+    mistaken for advice, and the three outcomes stay countable apart in the trajectories."""
+    return {"output": f"<{tag}>\n{text}\n</{tag}>", "returncode": 0, "exception_info": ""}
 
 
 class ProtegeAgentConfig(AgentConfig):
@@ -18,6 +26,9 @@ class ProtegeAgentConfig(AgentConfig):
     )
     """Returned in place of guidance once the call limit is reached. The episode continues: spending the budget
     is not a failure, and ending the run here would make over-asking and under-asking look the same."""
+    expert_error_template: str = "The expert could not be reached for that question. You may ask again."
+    """Returned when the expert replies with nothing at all (e.g. all reasoning and no text). Separate from the
+    quota notice because that one says no calls remain, which is false here: the slot is refunded."""
 
 
 class ProtegeAgent(DefaultAgent):
@@ -35,21 +46,18 @@ class ProtegeAgent(DefaultAgent):
         self.expert_calls_used = 0
 
     def get_expert_context(self) -> str:
-        messages_tail = self.messages[-self.config.expert_context_window :]
-        context = [{"role": m.get("role", ""), "content": m.get("content", "")} for m in messages_tail]
-        context_json = json.dumps(context, indent=2)
-        task = self.extra_template_vars.get("task", "")
-        return f"Task: \n{task}\n\nRecent agent's conversation in JSON:\n{context_json}"
+        """SWE-Protege's context packet: the task, plus a window of recent messages with the system prompt and
+        the initial task message dropped, since the task is already given separately."""
+        tail = self.messages[max(2, len(self.messages) - self.config.expert_context_window) :]
+        context = [{"role": m.get("role", ""), "content": m.get("content", "")} for m in tail]
+        return (
+            f"Task: \n{self.extra_template_vars.get('task', '')}\n\n"
+            f"Recent agent's conversation in JSON:\n{json.dumps(context, indent=2)}"
+        )
 
     def ask_expert(self, question: str) -> dict:
         if self.expert_calls_used >= self.config.expert_call_limit:
-            notice = self._render_template(self.config.expert_quota_template)
-            # Deliberately not <expert_llm_guidance>, so the student cannot read the notice as advice.
-            return {
-                "output": f"<expert_llm_unavailable>\n{notice}\n</expert_llm_unavailable>",
-                "returncode": 0,
-                "exception_info": "",
-            }
+            return _tagged("expert_llm_unavailable", self._render_template(self.config.expert_quota_template))
 
         self.expert_calls_used += 1
         context = self.get_expert_context()
@@ -62,12 +70,13 @@ class ProtegeAgent(DefaultAgent):
         ]
         response = self.expert_model.query(expert_messages)
         self.cost += response.get("extra", {}).get("cost", 0.0)
-        answer = response.get("content", "")
-        return {
-            "output": f"<expert_llm_guidance>\n{answer}\n</expert_llm_guidance>",
-            "returncode": 0,
-            "exception_info": "",
-        }
+        if not (answer := (response.get("content") or "").strip()):
+            # The call was billed but produced nothing, so the student keeps the quota slot: a broken call is
+            # not the student over-asking, and charging it would make the two indistinguishable.
+            logger.warning("Expert returned no guidance; not charging the call against the quota.")
+            self.expert_calls_used -= 1
+            return _tagged("expert_llm_error", self._render_template(self.config.expert_error_template))
+        return _tagged("expert_llm_guidance", answer)
 
     def get_template_vars(self, **kwargs) -> dict:
         return super().get_template_vars(expert_calls_used=self.expert_calls_used, **kwargs)

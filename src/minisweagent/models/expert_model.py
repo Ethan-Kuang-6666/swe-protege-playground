@@ -1,11 +1,14 @@
+import logging
+import time
+
 import litellm
+
+from minisweagent.models import GLOBAL_MODEL_STATS
 from minisweagent.models.litellm_model import LitellmModel
 from minisweagent.models.utils.retry import retry
-from minisweagent.models import GLOBAL_MODEL_STATS
-import logging
-import os
-import time
+
 logger = logging.getLogger("litellm_model")
+
 
 class ExpertModel(LitellmModel):
     def _query(self, messages: list[dict[str, str]], **kwargs):
@@ -18,8 +21,7 @@ class ExpertModel(LitellmModel):
         except litellm.exceptions.AuthenticationError as e:
             e.message += " You can permanently set your expert API key."
             raise e
-        
-        
+
     def query(self, messages: list[dict[str, str]], **kwargs) -> dict:
         for attempt in retry(logger=logger, abort_exceptions=self.abort_exceptions):
             with attempt:
@@ -33,4 +35,3 @@ class ExpertModel(LitellmModel):
             "timestamp": time.time(),
         }
         return message
-
