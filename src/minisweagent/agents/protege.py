@@ -29,6 +29,19 @@ class ProtegeAgentConfig(AgentConfig):
     expert_error_template: str = "The expert could not be reached for that question. You may ask again."
     """Returned when the expert replies with nothing at all (e.g. all reasoning and no text). Separate from the
     quota notice because that one says no calls remain, which is false here: the slot is refunded."""
+    expert_interval: int = 0
+    """Ask the expert every N student steps whether or not the student asks; 0 keeps escalation endogenous.
+    The expert only advises: unlike the trigger arms it never takes over the student's turn, so this isolates
+    follow-through (can the student act on advice?) from initiation (does it ever ask?)."""
+    expert_prompt_template: str = (
+        "We are checking in on the agent periodically; it has not asked for help itself. Look over what it has "
+        "done so far and give it concrete next steps. If it is already on the right track, say so briefly "
+        "rather than redirecting it."
+    )
+    """The question for an interval-fired call, which has none of its own. Deliberately does not claim the
+    agent is stuck: the interval fires regardless of state, so on most calls nothing is wrong, and an expert
+    told otherwise would invent a correction. Says nothing about loops either, to keep this arm independent
+    of the stall signal it would otherwise be entangled with."""
 
 
 class ProtegeAgent(DefaultAgent):
@@ -80,6 +93,14 @@ class ProtegeAgent(DefaultAgent):
 
     def get_template_vars(self, **kwargs) -> dict:
         return super().get_template_vars(expert_calls_used=self.expert_calls_used, **kwargs)
+
+    def step(self) -> list[dict]:
+        if self.config.expert_interval and self.n_calls and not self.n_calls % self.config.expert_interval:
+            # Unsolicited, so it arrives as a plain message rather than an observation: the student ran no
+            # command to get it, and the observation template would report a returncode it never had.
+            guidance = self.ask_expert(self._render_template(self.config.expert_prompt_template))["output"]
+            self.add_messages(self.model.format_message(role="user", content=guidance))
+        return super().step()
 
     def execute_actions(self, message: dict) -> list[dict]:
         """Execute actions in message, add observation messages, return them."""

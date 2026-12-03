@@ -11,7 +11,7 @@ GUIDANCE = [{"role": "assistant", "content": "look at loader.py", "extra": {"cos
 
 def agent(**overrides) -> ProtegeAgent:
     return ProtegeAgent(
-        DeterministicModel(outputs=[make_output("s", [{"tool_name": "bash", "command": "true"}])] * 5),
+        DeterministicModel(outputs=[make_output("s", [{"tool_name": "bash", "command": "true"}])] * 5, cost_per_call=0),
         DeterministicModel(outputs=GUIDANCE),
         LocalEnvironment(),
         system_template="SYSTEM",
@@ -100,3 +100,23 @@ def test_an_empty_expert_reply_is_not_dressed_as_guidance_and_keeps_the_quota_sl
     )
     # billed, because the call happened, but the slot is kept: a broken call is not the student over-asking
     assert (a.expert_calls_used, a.cost) == (0, 0.25)
+
+
+def test_interval_calls_the_expert_unasked_and_leaves_the_student_in_charge():
+    a = agent(expert_interval=2, expert_call_limit=6, step_limit=5, cost_limit=0)
+    a.run("fix the loader")
+
+    # fires before the steps after n_calls 2 and 4, and the guidance arrives as a plain message
+    assert a.expert_calls_used == 2
+    guidance = [m for m in a.messages if "<expert_llm_guidance>" in str(m.get("content", ""))]
+    assert [m["role"] for m in guidance] == ["user", "user"]
+    # not dressed as a command result: the student ran nothing to get it
+    assert "<returncode>" not in guidance[0]["content"]
+    # and the student kept every turn: the expert advised, it never acted
+    assert [m["role"] for m in a.messages].count("assistant") == 5
+
+
+def test_no_interval_means_no_unasked_calls():
+    a = agent(step_limit=5, cost_limit=0)
+    a.run("fix the loader")
+    assert a.expert_calls_used == 0
