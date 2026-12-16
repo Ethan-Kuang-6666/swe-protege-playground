@@ -149,7 +149,7 @@ agent:
   cost_limit: 3. # as in the trigger arms
   expert_call_limit: 6 # SWE-Protege's quota
   expert_interval: 12 # fires at steps 12, 24, ..., 72, which uses exactly the 6 calls
-  expert_context_window: 10 # SWE-Protege's packet; the trigger arms instead elide all but the last 5 observations
+  expert_context_window: 10 # SWE-Protege passes the last 5 messages; the trigger arms elide all but the last 5 observations
   expert_system_template: |
     You are an expert software engineer assisting an agent solving SWE-bench-style tasks.
     Provide clear, direct, and technically precise guidance that helps the agent make concrete progress (e.g.,
