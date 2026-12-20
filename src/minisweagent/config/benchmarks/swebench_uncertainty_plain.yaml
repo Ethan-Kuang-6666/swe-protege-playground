@@ -176,11 +176,7 @@ agent:
   # Same total for every expert_steps setting in the sweep; with 4 the last handover is cut to 2 steps
   expert_call_limit: 18
   expert_steps: 3
-  # Fixed-interval control: a handover after every `interval` student steps. k is held at the main arm's 3;
-  # interval matches the certainty trigger's student steps per handover on the 207 sweep (12.6 at k=3).
-  # If k is overridden, override interval with it: expert_steps=1 -> 8, 2 -> 10, 3 -> 13, 4 -> 14.
-  # `cutoff` and `confident_steps` are unused on this branch (certainty is still recorded).
-  interval: 13
+  interval: 12
   cutoff: -0.0112
   confident_steps: 3
   last_n_observations: 5
@@ -258,20 +254,21 @@ model:
     submit your solution (you will not be able to continue working on this task after that).
     {%- endif %}
   model_class: litellm_textbased
-  # Serve as in run4: vllm==0.30.0, --max-model-len 32768, no --reasoning-parser (with thinking off it is
-  # not needed, and it would move reply text out of `content`).
-  model_name: hosted_vllm/Qwen/Qwen3-8B
+  model_name: hosted_vllm/Qwen/Qwen3.5-9B
   cost_tracking: ignore_errors
   model_kwargs:
-    api_base: https://do4p4l3e85d7ra-8000.proxy.runpod.net/v1
+    api_base: https://mzhj2vcw09ejn0-8000.proxy.runpod.net/v1
     drop_params: true
     logprobs: true
-    top_logprobs: 20
-    temperature: 0
-    max_tokens: 2048
+    temperature: 0.6
+    top_p: 0.95
+    presence_penalty: 0.0
+    max_tokens: 32768 # Qwen's recommended output length for thinking mode
     extra_body:
+      top_k: 20
+      min_p: 0.0
       chat_template_kwargs:
-        enable_thinking: false
+        enable_thinking: true
 
 expert_model:
   observation_template: |
@@ -330,10 +327,10 @@ expert_model:
     submit your solution (you will not be able to continue working on this task after that).
     {%- endif %}
   model_class: litellm_textbased
-  model_name: anthropic/claude-sonnet-4-5-20250929
+  model_name: anthropic/claude-opus-5-5
+  cost_tracking: ignore_errors
   model_kwargs:
     drop_params: true
-    # The student runs at 0; an expert sampling at the provider default would make the arm
-    # less reproducible than the baseline it is measured against.
-    temperature: 0
-    max_tokens: 4096
+    thinking:
+      type: adaptive
+    max_tokens: 16000

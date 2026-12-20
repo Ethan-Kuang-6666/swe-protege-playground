@@ -49,7 +49,7 @@ Examples:
 [bold green]-c swebench.yaml -c agent.max_iterations=50[/bold green]
 """
 
-DEFAULT_CONFIG_FILE = builtin_config_dir / "benchmarks" / "swebench_uncertainty_backticks.yaml"
+DEFAULT_CONFIG_FILE = builtin_config_dir / "benchmarks" / "swebench_uncertainty_plain.yaml"
 
 DATASET_MAPPING = {
     "full": "princeton-nlp/SWE-Bench",
