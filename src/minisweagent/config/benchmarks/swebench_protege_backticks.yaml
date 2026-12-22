@@ -237,7 +237,7 @@ model:
   model_name: hosted_vllm/Qwen/Qwen3.5-9B
   cost_tracking: ignore_errors
   model_kwargs:
-    api_base: https://djcze3dx2011fe-8000.proxy.runpod.net/v1 # check this is still the live endpoint
+    api_base: https://9dix8dybisp7aq-8000.proxy.runpod.net/v1 # check this is still the live endpoint
     drop_params: true
     # Sampled-token logprobs only, so a certainty signal can be computed afterwards and compared with the
     # trigger arms: do the student's own calls land where the certainty trigger would have fired?
