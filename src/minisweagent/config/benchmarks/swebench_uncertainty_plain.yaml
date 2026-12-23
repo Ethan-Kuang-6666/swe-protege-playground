@@ -257,7 +257,7 @@ model:
   model_name: hosted_vllm/Qwen/Qwen3.5-9B
   cost_tracking: ignore_errors
   model_kwargs:
-    api_base: https://mzhj2vcw09ejn0-8000.proxy.runpod.net/v1
+    api_base: https://9dix8dybisp7aq-8000.proxy.runpod.net/v1
     drop_params: true
     logprobs: true
     temperature: 0.6
