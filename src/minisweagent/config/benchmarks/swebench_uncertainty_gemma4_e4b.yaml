@@ -262,7 +262,7 @@ model:
   model_name: hosted_vllm/google/gemma-4-E4B-it
   cost_tracking: ignore_errors
   model_kwargs:
-    api_base: https://i95y3gxiyo7ngo-8000.proxy.runpod.net/v1 # must point at the live Gemma pod
+    api_base: https://5yay2c1cv9mxme-8000.proxy.runpod.net/v1 # must point at the live Gemma pod
     drop_params: true
     logprobs: true
     # Gemma 4 model card: one standardized setting across all use cases.
