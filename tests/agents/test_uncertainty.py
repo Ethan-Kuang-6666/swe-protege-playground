@@ -127,3 +127,15 @@ def test_strip_student_reasoning_switch(agent_config, strip, leaks):
     agent.run("reasoning visibility")
     assert seen, "the expert was never called"
     assert any("REASONING" in str(m) for m in seen) == leaks
+
+
+def test_a_failed_handover_does_not_retry_every_step(agent_config):
+    """The streak must reset when a handover is spent, successfully or not. Otherwise it stays above
+    `interval`, the expert re-arms on the very next step, and one bad reply becomes a call per step."""
+    config = agent_config | {"interval": 3, "expert_steps": 2, "expert_call_limit": 18}
+    agent = UncertaintyAgent(
+        model=student(14), expert_model=UnparsableExpert(outputs=[]), env=LocalEnvironment(), **config
+    )
+    agent.run("one failing handover must not become fifteen")
+    # 15 student steps, a handover due every 3 of them: at most 5 handovers of 2 calls each.
+    assert agent.expert_calls_used <= 2 * (15 // config["interval"]), agent.expert_calls_used

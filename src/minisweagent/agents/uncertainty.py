@@ -65,14 +65,17 @@ class UncertaintyAgent(DefaultAgent):
             )
         self.n_calls += 1
 
-        if (message := self.expert_step() if self.should_call_expert() else None) is not None:
+        handed_over = self.should_call_expert()
+        if (message := self.expert_step() if handed_over else None) is not None:
             # The expert's logprobs are its own, not the student's, and its steps are the fresh start
             # the streak was counting towards, so the student begins again once control returns.
             self.certainty, self.streak = None, 0
         else:
             message = self.model.query(self.get_context())
             self.certainty = compute_certainty(message)
-            self.streak += 1  # student steps since the last handover
+            # A handover that failed still happened: without this the streak stays above `interval`, so the
+            # expert is re-offered on every later step and one bad reply turns into a call per step.
+            self.streak = 0 if handed_over else self.streak + 1
         self.cost += message.get("extra", {}).get("cost", 0.0)
         self.add_messages(message)
 
@@ -90,8 +93,9 @@ class UncertaintyAgent(DefaultAgent):
                 context = _without_reasoning(context)
             return self.expert_model.query(context)
         except FormatError as e:
-            logger.warning("Expert reply did not parse; spending the handover step and handing back.")
-            self.cost += e.messages[0].get("extra", {}).get("cost", 0.0)  # billed before parsing failed
+            extra = e.messages[0].get("extra", {})
+            self.cost += extra.get("cost", 0.0)  # billed before parsing failed
+            logger.warning(f"Expert reply did not parse, handing back: {_why_unparsable(extra)}")
             return None
 
     def should_call_expert(self) -> bool:
@@ -109,6 +113,23 @@ class UncertaintyAgent(DefaultAgent):
         observations = [i for i, m in enumerate(self.messages) if i > 1 and m["role"] == "user"]
         elided = set(observations[: -self.config.last_n_observations])
         return [{**m, "content": "(lines omitted)"} if i in elided else m for i, m in enumerate(self.messages)]
+
+
+def _why_unparsable(extra: dict) -> str:
+    """A one-line cause for the log, since the failed reply never enters the trajectory: a provider refusal
+    and a model that simply wrote prose need different answers, and the counts alone cannot tell them apart."""
+    response = extra.get("response")
+    if not isinstance(response, dict):
+        return f"n_actions={extra.get('n_actions')}, no response recorded"
+    choice = (response.get("choices") or [{}])[0]
+    fields = str(choice.get("message", {}).get("provider_specific_fields") or "")
+    reason = next((w for w in ("reasoning_extraction", "refusal") if w in fields), "")
+    chars = len(extra.get("model_response") or "")
+    return (
+        f"finish_reason={choice.get('finish_reason')}, n_actions={extra.get('n_actions')}, "
+        f"reply_chars={chars}, completion_tokens={(response.get('usage') or {}).get('completion_tokens')}"
+        + (f", {reason}" if reason else "")
+    )
 
 
 def _without_reasoning(messages: list[dict]) -> list[dict]:
