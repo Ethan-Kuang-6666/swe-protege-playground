@@ -176,10 +176,7 @@ agent:
   # Same total for every expert_steps setting in the sweep; with 4 the last handover is cut to 2 steps
   expert_call_limit: 18
   expert_steps: 3
-  # Gemma submits at median 11 student steps, so 12 would never fire on most tasks. 3 gives the same
-  # expert dose the Qwen arms got (~3 handovers/task) and matches this student's advice arm step for
-  # step, derived from unaided episode lengths only, never from resolution outcomes.
-  interval: 3
+  interval: 12
   cutoff: -0.0112
   confident_steps: 3
   last_n_observations: 0
@@ -265,7 +262,7 @@ model:
   model_name: hosted_vllm/google/gemma-4-E4B-it
   cost_tracking: ignore_errors
   model_kwargs:
-    api_base: https://8s2879y9m0qgqp-8000.proxy.runpod.net/v1 # must point at the live Gemma pod
+    api_base: https://i95y3gxiyo7ngo-8000.proxy.runpod.net/v1 # must point at the live Gemma pod
     drop_params: true
     logprobs: true
     # Gemma 4 model card: one standardized setting across all use cases.
