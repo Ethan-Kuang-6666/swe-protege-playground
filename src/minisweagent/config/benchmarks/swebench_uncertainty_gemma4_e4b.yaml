@@ -173,10 +173,10 @@ agent:
     </instructions>
   step_limit: 75 # SWE-Protege's protocol
   cost_limit: 3.
-  # Same total for every expert_steps setting in the sweep; with 4 the last handover is cut to 2 steps
   expert_call_limit: 18
   expert_steps: 3
-  interval: 12
+  interval: 3
+  strip_student_reasoning: false
   cutoff: -0.0112
   confident_steps: 3
   last_n_observations: 0
