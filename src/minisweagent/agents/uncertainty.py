@@ -2,7 +2,8 @@ import time
 
 from minisweagent import Environment, Model
 from minisweagent.agents.default import AgentConfig, DefaultAgent
-from minisweagent.exceptions import LimitsExceeded, TimeExceeded
+from minisweagent.exceptions import FormatError, LimitsExceeded, TimeExceeded
+from minisweagent.utils.log import logger
 
 
 class UncertaintyAgentConfig(AgentConfig):
@@ -20,6 +21,11 @@ class UncertaintyAgentConfig(AgentConfig):
     interval: int
     """Fixed-interval trigger: a handover starts after every `interval` student steps, whatever the student's
     certainty. `cutoff` and `confident_steps` are not used for triggering; certainty is still recorded."""
+    strip_student_reasoning: bool = True
+    """Drop the student's chain of thought from the context handed to the expert. Turning this off sends it,
+    which an Anthropic expert refuses outright once enough has accumulated (see `_without_reasoning`); it is
+    a switch because whether the expert acts better with or without the student's reasoning is a question
+    worth asking where the provider tolerates it."""
 
 
 class UncertaintyAgent(DefaultAgent):
@@ -59,10 +65,7 @@ class UncertaintyAgent(DefaultAgent):
             )
         self.n_calls += 1
 
-        if self.should_call_expert():
-            message = self.expert_model.query(self.get_context())
-            self.expert_calls_used += 1
-            self.expert_steps_left -= 1
+        if (message := self.expert_step() if self.should_call_expert() else None) is not None:
             # The expert's logprobs are its own, not the student's, and its steps are the fresh start
             # the streak was counting towards, so the student begins again once control returns.
             self.certainty, self.streak = None, 0
@@ -74,6 +77,22 @@ class UncertaintyAgent(DefaultAgent):
         self.add_messages(message)
 
         return message
+
+    def expert_step(self) -> dict | None:
+        """The expert's step, or None when its reply does not parse, in which case the student takes the step.
+        The handover step is spent either way: `expert_steps_left` surviving a failure meant the expert was
+        asked again until `max_consecutive_format_errors` ended the episode with no patch."""
+        self.expert_calls_used += 1
+        self.expert_steps_left -= 1
+        try:
+            context = self.get_context()
+            if self.config.strip_student_reasoning:
+                context = _without_reasoning(context)
+            return self.expert_model.query(context)
+        except FormatError as e:
+            logger.warning("Expert reply did not parse; spending the handover step and handing back.")
+            self.cost += e.messages[0].get("extra", {}).get("cost", 0.0)  # billed before parsing failed
+            return None
 
     def should_call_expert(self) -> bool:
         """Whether the expert takes this step. A handover starts once the student has taken `interval` steps
@@ -90,6 +109,18 @@ class UncertaintyAgent(DefaultAgent):
         observations = [i for i, m in enumerate(self.messages) if i > 1 and m["role"] == "user"]
         elided = set(observations[: -self.config.last_n_observations])
         return [{**m, "content": "(lines omitted)"} if i in elided else m for i, m in enumerate(self.messages)]
+
+
+def _without_reasoning(messages: list[dict]) -> list[dict]:
+    """The student's own chain of thought, replayed to a different provider, reads as an attempt to extract
+    another model's reasoning: Anthropic blocks those requests outright (`finish_reason: content_filter`,
+    `stop_reason: refusal`, zero completion tokens), which the scaffold then sees as an unparsable reply.
+    The expert needs only what the student said and did.
+
+    `provider_specific_fields` matters as much as the named fields: litellm round-trips the reasoning text
+    there a second time, under its own `reasoning` key, on most of the student's messages."""
+    dropped = ("reasoning_content", "thinking_blocks", "reasoning", "provider_specific_fields")
+    return [{k: v for k, v in m.items() if k not in dropped} for m in messages]
 
 
 def compute_certainty(message: dict) -> float | None:
